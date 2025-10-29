@@ -1,4 +1,13 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+} from '@nestjs/common';
 import { TracksService } from './tracks.service';
 import { CreateTrackDto } from './dto/create-track.dto';
 import { UpdateTrackDto } from './dto/update-track.dto';
@@ -7,12 +16,12 @@ import { UpdateTrackDto } from './dto/update-track.dto';
 export class TracksController {
   constructor(private readonly tracksService: TracksService) {}
 
-  @Get('current')
+  @Get('toggl/current')
   async getCurrentRunningTask() {
     return await this.tracksService.getCurrentRunningTask();
   }
 
-  @Get()
+  @Get('toggl')
   async getAllTasks() {
     return await this.tracksService.getAllTasks();
   }
@@ -27,11 +36,6 @@ export class TracksController {
     return this.tracksService.findAll();
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.tracksService.findOne(+id);
-  }
-
   @Patch(':id')
   update(@Param('id') id: string, @Body() updateTrackDto: UpdateTrackDto) {
     return this.tracksService.update(+id, updateTrackDto);
@@ -40,5 +44,31 @@ export class TracksController {
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.tracksService.remove(+id);
+  }
+
+  @Get('project/:projectName')
+  findByProject(@Param('projectName') projectName: string) {
+    return this.tracksService.findByProject(projectName);
+  }
+
+  @Get('date-range')
+  findByDateRange(
+    @Query('startDate') startDate: string,
+    @Query('endDate') endDate: string,
+  ) {
+    return this.tracksService.findByDateRange(
+      new Date(startDate),
+      new Date(endDate),
+    );
+  }
+
+  @Get('paginated')
+  findPaginated(@Query('page') page = 1, @Query('limit') limit = 10) {
+    return this.tracksService.findPaginated(page, limit);
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.tracksService.findOne(+id);
   }
 }
