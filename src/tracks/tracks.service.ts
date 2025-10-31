@@ -52,12 +52,40 @@ export class TracksService {
     }
   }
 
-  async getAllTasks() {
+  async getAllTasks(startDate?: string, endDate?: string) {
     try {
-      const response = await axios.get(
-        `${this.togglApiUrl}/me/time_entries`,
-        this.getAxiosConfig(),
-      );
+      let url = `${this.togglApiUrl}/me/time_entries`;
+      const params = new URLSearchParams();
+
+      // Toggl API v9 limitation: can only fetch data from last 3 months
+      const end = endDate ? new Date(endDate) : new Date();
+      const threeMonthsAgo = new Date();
+      threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+      threeMonthsAgo.setDate(threeMonthsAgo.getDate() + 1); // Add 1 day to be safe
+
+      let start: Date;
+      if (startDate) {
+        start = new Date(startDate);
+        // Validate that start date is not older than 3 months
+        if (start < threeMonthsAgo) {
+          start = threeMonthsAgo;
+        }
+      } else {
+        // Default to 3 months back (API limit)
+        start = threeMonthsAgo;
+      }
+
+      startDate = start.toISOString().split('T')[0];
+      endDate = end.toISOString().split('T')[0];
+
+      if (startDate) params.append('start_date', startDate);
+      if (endDate) params.append('end_date', endDate);
+
+      if (params.toString()) {
+        url += `?${params.toString()}`;
+      }
+
+      const response = await axios.get(url, this.getAxiosConfig());
       return response.data;
     } catch (error) {
       throw new Error(`Failed to fetch all tasks: ${error.message}`);
@@ -114,5 +142,124 @@ export class TracksService {
       where: {id},
       relations: ['project']
     })
+  }
+
+  /**
+   * Sync time entries from Toggl to PostgreSQL
+   * @param startDate Optional start date (ISO format)
+   * @param endDate Optional end date (ISO format)
+   * @returns Sync statistics
+   */
+  async syncFromToggl(startDate?: string, endDate?: string) {
+    try {
+      let url = `${this.togglApiUrl}/me/time_entries`;
+      const params = new URLSearchParams();
+
+      const end = endDate ? new Date(endDate) : new Date();
+      const threeMonthsAgo = new Date();
+      threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+      threeMonthsAgo.setDate(threeMonthsAgo.getDate() + 1); // Add 1 day to be safe
+
+      let start: Date;
+      if (startDate) {
+        start = new Date(startDate);
+        if (start < threeMonthsAgo) {
+          console.warn(
+            `Requested start date ${startDate} is older than 3 months. Adjusting to ${threeMonthsAgo.toISOString().split('T')[0]}`,
+          );
+          start = threeMonthsAgo;
+        }
+      } else {
+        start = threeMonthsAgo;
+      }
+
+      startDate = start.toISOString().split('T')[0];
+      endDate = end.toISOString().split('T')[0];
+
+      if (startDate) params.append('start_date', startDate);
+      if (endDate) params.append('end_date', endDate);
+
+      if (params.toString()) {
+        url += `?${params.toString()}`;
+      }
+
+      console.log(`Fetching Toggl entries from: ${url}`);
+
+      const response = await axios.get(url, this.getAxiosConfig());
+      const togglEntries = response.data;
+
+      console.log(`Received ${togglEntries?.length || 0} entries from Toggl`);
+
+      if (!Array.isArray(togglEntries)) {
+        console.error('Invalid Toggl API response:', togglEntries);
+        throw new Error('Invalid response from Toggl API');
+      }
+
+      let created = 0;
+      let updated = 0;
+      let skipped = 0;
+      const errors: Array<{ entryId: any; error: string }> = [];
+
+      for (const entry of togglEntries) {
+        try {
+          if (!entry.id || !entry.start) {
+            console.warn(`Skipping entry with missing required fields:`, entry);
+            skipped++;
+            continue;
+          }
+
+          const existingTrack = await this.trackRepository.findOne({
+            where: { togglId: entry.id },
+          });
+
+          const trackData = {
+            togglId: entry.id,
+            description: entry.description || '(No description)',
+            start: new Date(entry.start),
+            duration: entry.duration && entry.duration > 0 ? entry.duration : undefined,
+            projectName: entry.project_id ? `Project ${entry.project_id}` : undefined,
+          };
+
+          if (existingTrack) {
+            await this.trackRepository.update(existingTrack.id, trackData);
+            updated++;
+          } else {
+            const newTrack = this.trackRepository.create(trackData);
+            await this.trackRepository.save(newTrack);
+            created++;
+          }
+        } catch (error) {
+          console.error(`Error processing entry ${entry?.id}:`, error.message, error.stack);
+          errors.push({ entryId: entry?.id, error: error.message });
+          skipped++;
+        }
+      }
+
+      const result = {
+        success: true,
+        total: togglEntries.length,
+        created,
+        updated,
+        skipped,
+        dateRange: {
+          startDate,
+          endDate,
+        },
+        message: `Synced ${togglEntries.length} entries from ${startDate} to ${endDate}: ${created} created, ${updated} updated, ${skipped} skipped`,
+      };
+
+      if (errors.length > 0) {
+        result['errors'] = errors.slice(0, 5); 
+      }
+
+      console.log('Sync completed:', result);
+      return result;
+    } catch (error) {
+      console.error('Error syncing from Toggl:', error.message, error.stack);
+      if (error.response) {
+        console.error('Toggl API response error:', error.response.status, error.response.data);
+      }
+      throw new Error(`Failed to sync from Toggl: ${error.message}`);
+    }
   }
 }

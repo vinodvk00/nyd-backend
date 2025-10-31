@@ -6,14 +6,17 @@ export class Track {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column()
+  @Column({ type: 'bigint', unique: true, nullable: true })
+  togglId: number;
+
+  @Column({ nullable: true })
   description: string;
 
   @Column({ type: 'timestamp' })
   start: Date;
 
   @Column({ type: 'int', nullable: true })
-  duration: number; // in seconds
+  duration: number;
 
   @Column({nullable: true})
   projectName: string;

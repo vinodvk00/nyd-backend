@@ -7,6 +7,7 @@ import {
   Param,
   Delete,
   Query,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { TracksService } from './tracks.service';
 import { CreateTrackDto } from './dto/create-track.dto';
@@ -17,13 +18,24 @@ export class TracksController {
   constructor(private readonly tracksService: TracksService) {}
 
   @Get('toggl/current')
-  async getCurrentRunningTask() {
+  async getTogglCurrentRunningTask() {
     return await this.tracksService.getCurrentRunningTask();
   }
 
   @Get('toggl')
-  async getAllTasks() {
-    return await this.tracksService.getAllTasks();
+  async getAllTasks(
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    return await this.tracksService.getAllTasks(startDate, endDate);
+  }
+
+  @Post('sync')
+  async syncFromToggl(
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    return await this.tracksService.syncFromToggl(startDate, endDate);
   }
 
   @Post()
@@ -34,16 +46,6 @@ export class TracksController {
   @Get()
   findAll() {
     return this.tracksService.findAll();
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateTrackDto: UpdateTrackDto) {
-    return this.tracksService.update(+id, updateTrackDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.tracksService.remove(+id);
   }
 
   @Get('project/:projectName')
@@ -68,7 +70,17 @@ export class TracksController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.tracksService.findOne(+id);
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.tracksService.findOne(id);
+  }
+
+  @Patch(':id')
+  update(@Param('id', ParseIntPipe) id: number, @Body() updateTrackDto: UpdateTrackDto) {
+    return this.tracksService.update(id, updateTrackDto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.tracksService.remove(id);
   }
 }
