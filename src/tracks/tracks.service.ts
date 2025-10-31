@@ -212,12 +212,65 @@ export class TracksService {
             where: { togglId: entry.id },
           });
 
+          let projectId: number | undefined;
+          let projectName: string | undefined;
+
+          if (entry.project_id) {
+            console.log(`Processing project ${entry.project_id} for entry ${entry.id}`);
+
+            let project = await this.projectRepository.findOne({
+              where: { id: entry.project_id },
+            });
+
+            if (!project) {
+              console.log(`Project ${entry.project_id} not found, fetching from Toggl...`);
+
+              try {
+                const projectResponse = await axios.get(
+                  `${this.togglApiUrl}/workspaces/${entry.workspace_id}/projects/${entry.project_id}`,
+                  this.getAxiosConfig(),
+                );
+
+                console.log(`Fetched project: ${projectResponse.data.name}`);
+
+                project = this.projectRepository.create({
+                  id: entry.project_id,
+                  name: projectResponse.data.name || `Project ${entry.project_id}`,
+                  description: projectResponse.data.notes || null,
+                });
+
+                await this.projectRepository.save(project);
+                console.log(`Saved project ${project.id}: ${project.name}`);
+              } catch (projectError) {
+                console.warn(`Failed to fetch project ${entry.project_id}:`, projectError.message);
+                console.warn(`Response status: ${projectError.response?.status}, Data:`, projectError.response?.data);
+
+                project = this.projectRepository.create({
+                  id: entry.project_id,
+                  name: `Project ${entry.project_id}`,
+                  description: null,
+                });
+                await this.projectRepository.save(project);
+                console.log(`Created fallback project ${project.id}`);
+              }
+            } else {
+              console.log(`Using existing project ${project.id}: ${project.name}`);
+            }
+
+            projectId = project.id;
+            projectName = project.name;
+            console.log(`Set projectId=${projectId}, projectName=${projectName}`);
+          } else {
+            console.log(`Entry ${entry.id} has no project_id`);
+          }
+
           const trackData = {
             togglId: entry.id,
             description: entry.description || '(No description)',
             start: new Date(entry.start),
             duration: entry.duration && entry.duration > 0 ? entry.duration : undefined,
-            projectName: entry.project_id ? `Project ${entry.project_id}` : undefined,
+            projectId,
+            projectName,
           };
 
           if (existingTrack) {

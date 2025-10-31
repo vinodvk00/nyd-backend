@@ -294,21 +294,56 @@ export class AnalyticsService {
   ) {
     const { startDate, endDate } = this.getDateRange(period);
 
-    const result = await this.trackRepository
+    const resultWithProject = await this.trackRepository
       .createQueryBuilder('track')
-      .select('track.projectName', 'projectName')
+      .leftJoin('track.project', 'project')
+      .select('project.id', 'projectId')
+      .addSelect('project.name', 'projectName')
+      .addSelect('track.projectId', 'trackProjectId')
       .addSelect('SUM(track.duration)', 'totalSeconds')
       .where('track.start BETWEEN :start AND :end', {
         start: startDate,
         end: endDate,
       })
-      .andWhere('track.projectName IS NOT NULL')
-      .groupBy('track.projectName')
-      .orderBy('totalSeconds', 'DESC')
+      .andWhere('track.projectId IS NOT NULL')
+      .andWhere('project.id IS NOT NULL')
+      .groupBy('project.id')
+      .addGroupBy('project.name')
+      .addGroupBy('track.projectId')
+      .orderBy('SUM(track.duration)', 'DESC')
       .limit(limit)
       .getRawMany();
 
-    const topProjects = result.map((r, index) => ({
+    // If no results with project relation, fallback to projectName field
+    if (resultWithProject.length === 0) {
+      const resultWithProjectName = await this.trackRepository
+        .createQueryBuilder('track')
+        .select('track.projectId', 'projectId')
+        .addSelect('track.projectName', 'projectName')
+        .addSelect('SUM(track.duration)', 'totalSeconds')
+        .where('track.start BETWEEN :start AND :end', {
+          start: startDate,
+          end: endDate,
+        })
+        .andWhere('track.projectName IS NOT NULL')
+        .groupBy('track.projectId')
+        .addGroupBy('track.projectName')
+        .orderBy('SUM(track.duration)', 'DESC')
+        .limit(limit)
+        .getRawMany();
+
+      const topProjects = resultWithProjectName.map((r, index) => ({
+        projectId: r.projectId,
+        projectName: r.projectName,
+        totalHours: this.secondsToHours(parseFloat(r.totalSeconds || 0)),
+        rank: index + 1,
+      }));
+
+      return { topProjects, period };
+    }
+
+    const topProjects = resultWithProject.map((r, index) => ({
+      projectId: r.projectId,
       projectName: r.projectName,
       totalHours: this.secondsToHours(parseFloat(r.totalSeconds || 0)),
       rank: index + 1,

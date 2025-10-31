@@ -10,14 +10,14 @@ import { Track } from './track.entity';
 
 @Entity('projects')
 export class Project {
-  @PrimaryGeneratedColumn()
+  @Column({ primary: true })
   id: number;
 
   @Column()
   name: string;
 
-  @Column({ nullable: true })
-  description: string;
+  @Column({ nullable: true, type: 'text' })
+  description: string | null;
 
   @OneToMany(() => Track, (track) => track.project)
   tracks: Track[];

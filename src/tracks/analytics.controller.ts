@@ -1,8 +1,10 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { AnalyticsService, TimePeriod, GroupBy, TrendMetric } from './analytics.service';
 
 @Controller('tracks/stats')
 export class AnalyticsController {
+  private readonly logger = new Logger(AnalyticsController.name);
+
   constructor(private readonly analyticsService: AnalyticsService) {}
 
   /**
@@ -11,8 +13,20 @@ export class AnalyticsController {
    */
   @Get('summary')
   async getSummary(@Query('period') period?: string) {
-    const validPeriod = this.validatePeriod(period);
-    return await this.analyticsService.getSummaryStats(validPeriod);
+    try {
+      const validPeriod = this.validatePeriod(period);
+      return await this.analyticsService.getSummaryStats(validPeriod);
+    } catch (error) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          message: 'Failed to fetch summary statistics',
+          error: error.message,
+          stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   /**
@@ -24,7 +38,19 @@ export class AnalyticsController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ) {
-    return await this.analyticsService.getProjectBreakdown(startDate, endDate);
+    try {
+      return await this.analyticsService.getProjectBreakdown(startDate, endDate);
+    } catch (error) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          message: 'Failed to fetch project breakdown',
+          error: error.message,
+          stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   /**
@@ -37,8 +63,20 @@ export class AnalyticsController {
     @Query('endDate') endDate?: string,
     @Query('groupBy') groupBy?: string,
   ) {
-    const validGroupBy = this.validateGroupBy(groupBy);
-    return await this.analyticsService.getActivityByDate(startDate, endDate, validGroupBy);
+    try {
+      const validGroupBy = this.validateGroupBy(groupBy);
+      return await this.analyticsService.getActivityByDate(startDate, endDate, validGroupBy);
+    } catch (error) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          message: 'Failed to fetch activity by date',
+          error: error.message,
+          stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   /**
@@ -50,7 +88,19 @@ export class AnalyticsController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ) {
-    return await this.analyticsService.getHourlyPattern(startDate, endDate);
+    try {
+      return await this.analyticsService.getHourlyPattern(startDate, endDate);
+    } catch (error) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          message: 'Failed to fetch hourly pattern',
+          error: error.message,
+          stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   /**
@@ -62,9 +112,21 @@ export class AnalyticsController {
     @Query('metric') metric?: string,
     @Query('period') period?: string,
   ) {
-    const validMetric = this.validateMetric(metric);
-    const validPeriod = this.validatePeriod(period);
-    return await this.analyticsService.getTrends(validMetric, validPeriod);
+    try {
+      const validMetric = this.validateMetric(metric);
+      const validPeriod = this.validatePeriod(period);
+      return await this.analyticsService.getTrends(validMetric, validPeriod);
+    } catch (error) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          message: 'Failed to fetch trends',
+          error: error.message,
+          stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   /**
@@ -76,9 +138,25 @@ export class AnalyticsController {
     @Query('limit') limit?: string,
     @Query('period') period?: string,
   ) {
-    const validLimit = limit ? parseInt(limit, 10) : 5;
-    const validPeriod = this.validatePeriod(period);
-    return await this.analyticsService.getTopProjects(validLimit, validPeriod);
+    try {
+      this.logger.log(`Fetching top projects - limit: ${limit || '5'}, period: ${period || 'month'}`);
+      const validLimit = limit ? parseInt(limit, 10) : 5;
+      const validPeriod = this.validatePeriod(period);
+      const result = await this.analyticsService.getTopProjects(validLimit, validPeriod);
+      this.logger.log(`Successfully fetched ${result.topProjects.length} top projects`);
+      return result;
+    } catch (error) {
+      this.logger.error(`Failed to fetch top projects: ${error.message}`, error.stack);
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          message: 'Failed to fetch top projects',
+          error: error.message,
+          stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   // Validation helpers
